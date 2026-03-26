@@ -2,13 +2,17 @@ import { Injectable, NotFoundException, BadRequestException, ConflictException }
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { validateCpf } from '../common/utils/validators';
+import { safeSortField, safePagination, safeSortOrder } from '../common/utils/query-safety';
 
 @Injectable()
 export class KyeService {
   constructor(private prisma: PrismaService, private audit: AuditService) {}
 
   async findAll(tenantId: string, filters: any, actor: any) {
-    const { q, status, department, employment_type, page = 1, limit = 25, sort_by = 'created_at', sort_order = 'desc' } = filters;
+    const { q, status, department, employment_type } = filters;
+    const sortBy = safeSortField(filters.sort_by, ['created_at', 'updated_at', 'nome', 'status', 'department', 'hire_date']);
+    const sortOrd = safeSortOrder(filters.sort_order);
+    const { page, limit, skip } = safePagination(filters.page, filters.limit);
     const where: any = { tenant_id: tenantId, deleted_at: null, ...(status?.length && { status: { in: status } }), ...(department && { department }), ...(employment_type && { employment_type }) };
 
     if (q) {
@@ -16,7 +20,7 @@ export class KyeService {
     }
 
     const [data, total] = await this.prisma.$transaction([
-      this.prisma.employees.findMany({ where, orderBy: { [sort_by]: sort_order }, skip: (page - 1) * limit, take: limit }),
+      this.prisma.employees.findMany({ where, orderBy: { [sortBy]: sortOrd }, skip, take: limit }),
       this.prisma.employees.count({ where }),
     ]);
 

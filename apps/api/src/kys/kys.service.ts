@@ -2,13 +2,17 @@ import { Injectable, NotFoundException, ConflictException, BadRequestException }
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { validateCnpj } from '../common/utils/validators';
+import { safeSortField, safePagination, safeSortOrder } from '../common/utils/query-safety';
 
 @Injectable()
 export class KysService {
   constructor(private prisma: PrismaService, private audit: AuditService) {}
 
   async findAll(tenantId: string, filters: any, actor: any) {
-    const { q, criticality, status, page = 1, limit = 25, sort_by = 'created_at', sort_order = 'desc' } = filters;
+    const { q, criticality, status } = filters;
+    const sortBy = safeSortField(filters.sort_by, ['created_at', 'updated_at', 'razao_social', 'status', 'criticality']);
+    const sortOrd = safeSortOrder(filters.sort_order);
+    const { page, limit, skip } = safePagination(filters.page, filters.limit);
     const where: any = { tenant_id: tenantId, deleted_at: null, ...(criticality && { criticality }), ...(status?.length && { status: { in: status } }) };
 
     if (q) {
@@ -16,7 +20,7 @@ export class KysService {
     }
 
     const [data, total] = await this.prisma.$transaction([
-      this.prisma.suppliers.findMany({ where, orderBy: { [sort_by]: sort_order }, skip: (page - 1) * limit, take: limit }),
+      this.prisma.suppliers.findMany({ where, orderBy: { [sortBy]: sortOrd }, skip, take: limit }),
       this.prisma.suppliers.count({ where }),
     ]);
 

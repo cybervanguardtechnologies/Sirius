@@ -51,26 +51,63 @@ export class AuditService {
     `;
   }
 
+  private static readonly ALLOWED_LOG_ACTIONS = new Set([
+    'LOGIN', 'LOGOUT', 'LOGIN_FALHA', 'MFA_SUCESSO', 'MFA_FALHA',
+    'CRIAR', 'EDITAR', 'VISUALIZAR', 'EXCLUIR', 'RESTAURAR',
+    'APROVAR', 'REPROVAR', 'BLOQUEAR', 'ARQUIVAR',
+    'UPLOAD_DOC', 'DOWNLOAD_DOC', 'EXPORTAR', 'IMPORTAR',
+    'ALTERAR_STATUS', 'ALTERAR_RISCO', 'ALTERAR_PERMISSAO',
+    'ATENDER_LGPD', 'ANONIMIZAR', 'ELIMINAR_DADOS',
+    'ALTERAR_CONFIG', 'ALTERAR_POLITICA',
+  ]);
+
+  private static readonly ALLOWED_MODULES = new Set([
+    'KYC', 'KYE', 'KYS', 'AUTH', 'IMPORT', 'LGPD', 'DOCUMENTOS',
+    'DASHBOARD', 'USUARIOS', 'RELATORIOS', 'CONFIGURACOES', 'ALERTAS',
+  ]);
+
+  private static readonly UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+  private static readonly ISO_DATE_REGEX = /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}:\d{2}(\.\d+)?Z?)?$/;
+
   async findAll(tenantId: string, filters: any) {
-    const { actor_id, action, module, entity_id, date_from, date_to, page = 1, limit = 50 } = filters;
-
-    const conditions: string[] = [`tenant_id = '${tenantId}'`];
-    if (actor_id) conditions.push(`actor_id = '${actor_id}'`);
-    if (action) conditions.push(`action = '${action}'`);
-    if (module) conditions.push(`module = '${module}'`);
-    if (entity_id) conditions.push(`entity_id = '${entity_id}'`);
-    if (date_from) conditions.push(`created_at >= '${date_from}'`);
-    if (date_to) conditions.push(`created_at <= '${date_to}'`);
-
-    const where = conditions.join(' AND ');
+    const { actor_id, action, module: mod, entity_id, date_from, date_to } = filters;
+    const page = Math.max(1, Math.min(parseInt(filters.page) || 1, 1000));
+    const limit = Math.max(1, Math.min(parseInt(filters.limit) || 50, 200));
     const offset = (page - 1) * limit;
 
-    const data = await this.prisma.$queryRawUnsafe(
-      `SELECT * FROM audit_logs WHERE ${where} ORDER BY created_at DESC LIMIT ${limit} OFFSET ${offset}`
-    );
-    const countResult = await this.prisma.$queryRawUnsafe<{count: bigint}[]>(
-      `SELECT COUNT(*) as count FROM audit_logs WHERE ${where}`
-    );
+    if (!AuditService.UUID_REGEX.test(tenantId)) {
+      return { data: [], total: 0, page, limit };
+    }
+
+    const data = await this.prisma.$queryRaw`
+      SELECT id, tenant_id, actor_id, actor_email, actor_role, action, module,
+             entity_id, entity_type, entity_ref, ip_address, purpose, result,
+             metadata, created_at
+      FROM audit_logs
+      WHERE tenant_id = ${tenantId}::uuid
+        AND (${actor_id ?? null}::uuid IS NULL OR actor_id = ${actor_id ?? null}::uuid)
+        AND (${action && AuditService.ALLOWED_LOG_ACTIONS.has(action) ? action : null} IS NULL OR action = ${action && AuditService.ALLOWED_LOG_ACTIONS.has(action) ? action : null}::log_action)
+        AND (${mod && AuditService.ALLOWED_MODULES.has(mod) ? mod : null} IS NULL OR module = ${mod && AuditService.ALLOWED_MODULES.has(mod) ? mod : null})
+        AND (${entity_id && AuditService.UUID_REGEX.test(entity_id) ? entity_id : null}::uuid IS NULL OR entity_id = ${entity_id && AuditService.UUID_REGEX.test(entity_id) ? entity_id : null}::uuid)
+        AND (${date_from && AuditService.ISO_DATE_REGEX.test(date_from) ? date_from : null}::timestamptz IS NULL OR created_at >= ${date_from && AuditService.ISO_DATE_REGEX.test(date_from) ? date_from : null}::timestamptz)
+        AND (${date_to && AuditService.ISO_DATE_REGEX.test(date_to) ? date_to : null}::timestamptz IS NULL OR created_at <= ${date_to && AuditService.ISO_DATE_REGEX.test(date_to) ? date_to : null}::timestamptz)
+      ORDER BY created_at DESC
+      LIMIT ${limit}
+      OFFSET ${offset}
+    `;
+
+    const countResult = await this.prisma.$queryRaw<{ count: bigint }[]>`
+      SELECT COUNT(*) as count
+      FROM audit_logs
+      WHERE tenant_id = ${tenantId}::uuid
+        AND (${actor_id ?? null}::uuid IS NULL OR actor_id = ${actor_id ?? null}::uuid)
+        AND (${action && AuditService.ALLOWED_LOG_ACTIONS.has(action) ? action : null} IS NULL OR action = ${action && AuditService.ALLOWED_LOG_ACTIONS.has(action) ? action : null}::log_action)
+        AND (${mod && AuditService.ALLOWED_MODULES.has(mod) ? mod : null} IS NULL OR module = ${mod && AuditService.ALLOWED_MODULES.has(mod) ? mod : null})
+        AND (${entity_id && AuditService.UUID_REGEX.test(entity_id) ? entity_id : null}::uuid IS NULL OR entity_id = ${entity_id && AuditService.UUID_REGEX.test(entity_id) ? entity_id : null}::uuid)
+        AND (${date_from && AuditService.ISO_DATE_REGEX.test(date_from) ? date_from : null}::timestamptz IS NULL OR created_at >= ${date_from && AuditService.ISO_DATE_REGEX.test(date_from) ? date_from : null}::timestamptz)
+        AND (${date_to && AuditService.ISO_DATE_REGEX.test(date_to) ? date_to : null}::timestamptz IS NULL OR created_at <= ${date_to && AuditService.ISO_DATE_REGEX.test(date_to) ? date_to : null}::timestamptz)
+    `;
 
     return {
       data,

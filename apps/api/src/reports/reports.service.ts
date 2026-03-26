@@ -82,35 +82,32 @@ export class ReportsService {
 
   async getKycSummaryReport(tenantId: string, filters: any) {
     const { date_from, date_to } = filters;
-    const conditions = [`p.tenant_id = '${tenantId}'`, `p.module = 'KYC'`, `p.deleted_at IS NULL`];
-    if (date_from) conditions.push(`p.created_at >= '${date_from}'`);
-    if (date_to) conditions.push(`p.created_at <= '${date_to}'`);
+    const dateFrom = date_from && /^\d{4}-\d{2}-\d{2}/.test(date_from) ? date_from : null;
+    const dateTo = date_to && /^\d{4}-\d{2}-\d{2}/.test(date_to) ? date_to : null;
 
-    const where = conditions.join(' AND ');
-
-    const summary = await this.prisma.$queryRawUnsafe<any[]>(`
-      SELECT
-        p.status,
-        p.risk_level,
-        COUNT(*) as count,
-        COUNT(CASE WHEN p.type = 'PF' THEN 1 END) as pf_count,
-        COUNT(CASE WHEN p.type = 'PJ' THEN 1 END) as pj_count
+    const summary = await this.prisma.$queryRaw<any[]>`
+      SELECT p.status, p.risk_level, COUNT(*)::int as count,
+        COUNT(CASE WHEN p.type = 'PF' THEN 1 END)::int as pf_count,
+        COUNT(CASE WHEN p.type = 'PJ' THEN 1 END)::int as pj_count
       FROM persons p
-      WHERE ${where}
+      WHERE p.tenant_id = ${tenantId}::uuid AND p.module = 'KYC' AND p.deleted_at IS NULL
+        AND (${dateFrom}::timestamptz IS NULL OR p.created_at >= ${dateFrom}::timestamptz)
+        AND (${dateTo}::timestamptz IS NULL OR p.created_at <= ${dateTo}::timestamptz)
       GROUP BY p.status, p.risk_level
       ORDER BY p.status, p.risk_level
-    `);
+    `;
 
-    const totals = await this.prisma.$queryRawUnsafe<any[]>(`
-      SELECT
-        COUNT(*) as total,
-        COUNT(CASE WHEN p.status = 'APROVADO' THEN 1 END) as approved,
-        COUNT(CASE WHEN p.status = 'REPROVADO' THEN 1 END) as rejected,
-        COUNT(CASE WHEN p.status IN ('PENDENTE_APROVACAO', 'EM_ANALISE') THEN 1 END) as pending,
+    const totals = await this.prisma.$queryRaw<any[]>`
+      SELECT COUNT(*)::int as total,
+        COUNT(CASE WHEN p.status = 'APROVADO' THEN 1 END)::int as approved,
+        COUNT(CASE WHEN p.status = 'REPROVADO' THEN 1 END)::int as rejected,
+        COUNT(CASE WHEN p.status IN ('PENDENTE_APROVACAO', 'EM_ANALISE') THEN 1 END)::int as pending,
         AVG(EXTRACT(EPOCH FROM (p.approved_at - p.created_at)) / 3600) as avg_processing_hours
       FROM persons p
-      WHERE ${where}
-    `);
+      WHERE p.tenant_id = ${tenantId}::uuid AND p.module = 'KYC' AND p.deleted_at IS NULL
+        AND (${dateFrom}::timestamptz IS NULL OR p.created_at >= ${dateFrom}::timestamptz)
+        AND (${dateTo}::timestamptz IS NULL OR p.created_at <= ${dateTo}::timestamptz)
+    `;
 
     return {
       summary,
@@ -145,19 +142,26 @@ export class ReportsService {
 
   async getAuditReport(tenantId: string, filters: any) {
     const { date_from, date_to } = filters;
-    const conditions = [`tenant_id = '${tenantId}'`];
-    if (date_from) conditions.push(`created_at >= '${date_from}'`);
-    if (date_to) conditions.push(`created_at <= '${date_to}'`);
+    const dateFrom = date_from && /^\d{4}-\d{2}-\d{2}/.test(date_from) ? date_from : null;
+    const dateTo = date_to && /^\d{4}-\d{2}-\d{2}/.test(date_to) ? date_to : null;
 
-    const where = conditions.join(' AND ');
+    const actionSummary = await this.prisma.$queryRaw<any[]>`
+      SELECT action, module, COUNT(*)::int as count
+      FROM audit_logs
+      WHERE tenant_id = ${tenantId}::uuid
+        AND (${dateFrom}::timestamptz IS NULL OR created_at >= ${dateFrom}::timestamptz)
+        AND (${dateTo}::timestamptz IS NULL OR created_at <= ${dateTo}::timestamptz)
+      GROUP BY action, module ORDER BY count DESC
+    `;
 
-    const actionSummary = await this.prisma.$queryRawUnsafe<any[]>(
-      `SELECT action, module, COUNT(*) as count FROM audit_logs WHERE ${where} GROUP BY action, module ORDER BY count DESC`
-    );
-
-    const userActivity = await this.prisma.$queryRawUnsafe<any[]>(
-      `SELECT actor_email, COUNT(*) as count, COUNT(DISTINCT action) as distinct_actions FROM audit_logs WHERE ${where} AND actor_email IS NOT NULL GROUP BY actor_email ORDER BY count DESC LIMIT 20`
-    );
+    const userActivity = await this.prisma.$queryRaw<any[]>`
+      SELECT actor_email, COUNT(*)::int as count, COUNT(DISTINCT action)::int as distinct_actions
+      FROM audit_logs
+      WHERE tenant_id = ${tenantId}::uuid AND actor_email IS NOT NULL
+        AND (${dateFrom}::timestamptz IS NULL OR created_at >= ${dateFrom}::timestamptz)
+        AND (${dateTo}::timestamptz IS NULL OR created_at <= ${dateTo}::timestamptz)
+      GROUP BY actor_email ORDER BY count DESC LIMIT 20
+    `;
 
     return {
       action_summary: actionSummary,

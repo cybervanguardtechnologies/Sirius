@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException, ConflictException, BadRequestException } from '@nestjs/common';
+import { Injectable, NotFoundException, ConflictException, BadRequestException, ForbiddenException } from '@nestjs/common';
 import { KycRepository } from './kyc.repository';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
@@ -71,6 +71,11 @@ export class KycService {
     if (!record) throw new NotFoundException();
     if (!['PENDENTE_APROVACAO', 'EM_ANALISE'].includes(record.status)) throw new BadRequestException('Status inválido para aprovação');
 
+    // Segregation of duties: creator cannot approve their own record
+    if (record.created_by === actor.id) {
+      throw new BadRequestException('O criador do registro não pode aprovar o próprio cadastro (segregação de funções)');
+    }
+
     await this.prisma.persons.update({
       where: { id },
       data: { status: 'APROVADO', approved_by: actor.id, approved_at: new Date(), last_review_at: new Date(), next_review_at: this.calcNextReview(record.risk_level) },
@@ -83,6 +88,7 @@ export class KycService {
   async reject(tenantId: string, id: string, dto: any, actor: any) {
     const record = await this.repo.findById(tenantId, id);
     if (!record) throw new NotFoundException();
+    if (!dto?.justification) throw new BadRequestException('Justificativa obrigatória para reprovação');
 
     await this.prisma.persons.update({ where: { id }, data: { status: 'REPROVADO', updated_by: actor.id } });
     await this.audit.log({ tenantId, actorId: actor.id, actorRole: actor.role, action: 'REPROVAR', module: 'KYC', entityId: id, entityType: 'person', purpose: dto.justification, ipAddress: actor.ip });

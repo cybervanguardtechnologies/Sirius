@@ -1,12 +1,16 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
+import { safeSortField, safePagination, safeSortOrder } from '../common/utils/query-safety';
 
 @Injectable()
 export class KycRepository {
   constructor(private readonly prisma: PrismaService) {}
 
   async findMany(tenantId: string, filters: any) {
-    const { q, type, status, risk_level, assigned_to, created_from, created_to, review_from, review_to, tags, page = 1, limit = 25, sort_by = 'created_at', sort_order = 'desc' } = filters;
+    const { q, type, status, risk_level, assigned_to, created_from, created_to, tags } = filters;
+    const sortBy = safeSortField(filters.sort_by, ['created_at', 'updated_at', 'status', 'risk_level', 'type']);
+    const sortOrd = safeSortOrder(filters.sort_order);
+    const { page, limit, skip } = safePagination(filters.page, filters.limit);
 
     const where: any = {
       tenant_id: tenantId,
@@ -42,8 +46,8 @@ export class KycRepository {
           persons_pf: { select: { nome_completo: true, cpf: true, email: true, is_pep: true } },
           persons_pj: { select: { razao_social: true, cnpj: true, email: true, is_pep: true } },
         },
-        orderBy: { [sort_by]: sort_order },
-        skip: (page - 1) * limit,
+        orderBy: { [sortBy]: sortOrd },
+        skip,
         take: limit,
       }),
       this.prisma.persons.count({ where }),

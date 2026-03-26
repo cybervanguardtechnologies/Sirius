@@ -23,7 +23,7 @@ export class AuthService {
     if (!user) return null;
 
     if (user.locked_until && user.locked_until > new Date()) {
-      throw new ForbiddenException('Conta temporariamente bloqueada');
+      return null;
     }
 
     const valid = await bcrypt.compare(password, user.password_hash);
@@ -60,7 +60,7 @@ export class AuthService {
       expiresIn: this.config.get('JWT_REFRESH_EXPIRES_IN', '7d'),
     });
 
-    const refreshHash = await bcrypt.hash(refreshToken, 10);
+    const refreshHash = await bcrypt.hash(refreshToken, 12);
     await this.prisma.refresh_tokens.create({
       data: {
         user_id: user.id,

@@ -1,4 +1,5 @@
-import { Injectable, NotFoundException, ConflictException, BadRequestException } from '@nestjs/common';
+import { Injectable, NotFoundException, ConflictException, BadRequestException, ForbiddenException } from '@nestjs/common';
+import { safeSortField, safePagination, safeSortOrder } from '../common/utils/query-safety';
 import * as bcrypt from 'bcryptjs';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
@@ -8,7 +9,10 @@ export class UsersService {
   constructor(private prisma: PrismaService, private audit: AuditService) {}
 
   async findAll(tenantId: string, filters: any, actor: any) {
-    const { q, is_active, role, page = 1, limit = 25, sort_by = 'created_at', sort_order = 'desc' } = filters;
+    const { q, is_active, role } = filters;
+    const sortBy = safeSortField(filters.sort_by, ['created_at', 'updated_at', 'name', 'email', 'last_login_at']);
+    const sortOrd = safeSortOrder(filters.sort_order);
+    const { page, limit, skip } = safePagination(filters.page, filters.limit);
 
     const where: any = {
       tenant_id: tenantId,
@@ -35,8 +39,8 @@ export class UsersService {
           last_login_at: true, created_at: true, mfa_enabled: true,
           user_roles: { include: { role: { select: { name: true, label: true } } } },
         },
-        orderBy: { [sort_by]: sort_order },
-        skip: (page - 1) * limit,
+        orderBy: { [sortBy]: sortOrd },
+        skip,
         take: limit,
       }),
       this.prisma.users.count({ where }),
@@ -56,8 +60,7 @@ export class UsersService {
       where: { id, tenant_id: tenantId, deleted_at: null },
       select: {
         id: true, name: true, email: true, is_active: true,
-        last_login_at: true, created_at: true, mfa_enabled: true, failed_attempts: true,
-        locked_until: true,
+        last_login_at: true, created_at: true, mfa_enabled: true,
         user_roles: { include: { role: { select: { name: true, label: true, permissions: true } } } },
       },
     });
@@ -96,12 +99,16 @@ export class UsersService {
     });
 
     if (dto.roles?.length) {
+      // Prevent privilege escalation: non-super_admin cannot assign super_admin role
+      if (dto.roles.includes('super_admin') && !actor.roles?.includes('super_admin')) {
+        throw new ForbiddenException('Apenas super_admin pode atribuir o papel de super_admin');
+      }
       const roles = await this.prisma.roles.findMany({
-        where: { name: { in: dto.roles }, tenant_id: tenantId },
+        where: { name: { in: dto.roles } },
       });
       for (const role of roles) {
         await this.prisma.user_roles.create({
-          data: { user_id: user.id, role_id: role.id },
+          data: { user_id: user.id, role_id: role.id, granted_by: actor.id },
         });
       }
     }
@@ -113,7 +120,7 @@ export class UsersService {
       ipAddress: actor.ip,
     });
 
-    const { ...result } = user;
+    const { password_hash: _, ...result } = user;
     return result;
   }
 
@@ -150,7 +157,8 @@ export class UsersService {
       ipAddress: actor.ip,
     });
 
-    return updated;
+    const { password_hash: _, ...safe } = updated;
+    return safe;
   }
 
   async deactivate(tenantId: string, id: string, actor: any) {

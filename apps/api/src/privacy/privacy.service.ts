@@ -1,6 +1,7 @@
 import { Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
+import { safeSortField, safePagination, safeSortOrder } from '../common/utils/query-safety';
 
 @Injectable()
 export class PrivacyService {
@@ -66,8 +67,12 @@ export class PrivacyService {
   }
 
   async createDsr(tenantId: string, dto: any, actor: any) {
-    if (!dto.request_type || !dto.subject_name) {
-      throw new BadRequestException('request_type e subject_name são obrigatórios');
+    const ALLOWED_REQUEST_TYPES = ['ACESSO', 'CORRECAO', 'ELIMINACAO', 'PORTABILIDADE', 'REVOGACAO_CONSENTIMENTO', 'OPOSICAO', 'RESTRICAO', 'ANONIMIZACAO'];
+    if (!dto.request_type || !dto.subject_name || !dto.subject_doc) {
+      throw new BadRequestException('request_type, subject_name e subject_doc são obrigatórios');
+    }
+    if (!ALLOWED_REQUEST_TYPES.includes(dto.request_type)) {
+      throw new BadRequestException('Tipo de solicitação inválido');
     }
 
     const dsr = await this.prisma.data_subject_requests.create({
@@ -96,7 +101,10 @@ export class PrivacyService {
   }
 
   async findAllDsrs(tenantId: string, filters: any, actor: any) {
-    const { status, request_type, page = 1, limit = 25, sort_by = 'created_at', sort_order = 'desc' } = filters;
+    const { status, request_type } = filters;
+    const sortBy = safeSortField(filters.sort_by, ['created_at', 'updated_at', 'status', 'request_type', 'due_date']);
+    const sortOrd = safeSortOrder(filters.sort_order);
+    const { page, limit, skip } = safePagination(filters.page, filters.limit);
 
     const where: any = {
       tenant_id: tenantId,
@@ -107,8 +115,8 @@ export class PrivacyService {
     const [data, total] = await this.prisma.$transaction([
       this.prisma.data_subject_requests.findMany({
         where,
-        orderBy: { [sort_by]: sort_order },
-        skip: (page - 1) * limit,
+        orderBy: { [sortBy]: sortOrd },
+        skip,
         take: limit,
       }),
       this.prisma.data_subject_requests.count({ where }),

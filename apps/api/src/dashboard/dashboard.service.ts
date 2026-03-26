@@ -26,9 +26,11 @@ export class DashboardService {
       this.prisma.suppliers.count({ where: { tenant_id: tenantId, deleted_at: null } }),
       this.prisma.suppliers.groupBy({ by: ['status'], where: { tenant_id: tenantId, deleted_at: null }, _count: true }),
       this.prisma.persons.count({ where: { tenant_id: tenantId, deleted_at: null, status: { in: ['PENDENTE_APROVACAO', 'EM_ANALISE'] } } }),
-      this.prisma.$queryRawUnsafe<any[]>(
-        `SELECT action, COUNT(*) as count FROM audit_logs WHERE tenant_id = '${tenantId}' AND created_at >= NOW() - INTERVAL '7 days' GROUP BY action ORDER BY count DESC LIMIT 10`
-      ),
+      this.prisma.$queryRaw<any[]>`
+        SELECT action, COUNT(*)::int as count FROM audit_logs
+        WHERE tenant_id = ${tenantId}::uuid AND created_at >= NOW() - INTERVAL '7 days'
+        GROUP BY action ORDER BY count DESC LIMIT 10
+      `,
     ]);
 
     const kycStatusMap = Object.fromEntries(kycByStatus.map((s: any) => [s.status, s._count]));
@@ -60,10 +62,11 @@ export class DashboardService {
       this.prisma.persons.count({ where: { tenant_id: tenantId, module: 'KYC', deleted_at: null, created_at: { gte: since } } }),
       this.prisma.persons.count({ where: { tenant_id: tenantId, module: 'KYC', deleted_at: null, status: 'APROVADO', approved_at: { gte: since } } }),
       this.prisma.persons.count({ where: { tenant_id: tenantId, module: 'KYC', deleted_at: null, status: 'REPROVADO', updated_at: { gte: since } } }),
-      this.prisma.$queryRawUnsafe<any[]>(
-        `SELECT AVG(EXTRACT(EPOCH FROM (approved_at - created_at)) / 3600) as avg_hours
-         FROM persons WHERE tenant_id = '${tenantId}' AND module = 'KYC' AND approved_at IS NOT NULL AND created_at >= '${since.toISOString()}'`
-      ),
+      this.prisma.$queryRaw<any[]>`
+        SELECT AVG(EXTRACT(EPOCH FROM (approved_at - created_at)) / 3600) as avg_hours
+        FROM persons WHERE tenant_id = ${tenantId}::uuid AND module = 'KYC'
+        AND approved_at IS NOT NULL AND created_at >= ${since}::timestamptz
+      `,
     ]);
 
     return {
