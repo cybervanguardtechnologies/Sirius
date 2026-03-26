@@ -10,6 +10,19 @@
 
 ---
 
+## Documentação
+
+| Documento | Descrição |
+|---|---|
+| [Manual do Usuário](docs/MANUAL_USUARIO.md) | Guia completo de uso do sistema para todos os perfis |
+| [Guia de Instalação](docs/INSTALACAO.md) | Instruções detalhadas para setup local e produção |
+| [Arquitetura Técnica](docs/ARQUITETURA.md) | Stack, modelo de dados, autenticação, API, deploy |
+| [Segurança e Hardening](docs/SEGURANCA.md) | Política de segurança, controles e recomendações |
+| [Conformidade LGPD](docs/LGPD.md) | Princípios, bases legais, direitos do titular, retenção |
+| [OpenAPI Spec](docs/openapi.yaml) | Especificação completa da API REST |
+
+---
+
 ## Visão Geral
 
 O **Sirius** é uma plataforma web full stack para processos de compliance corporativo:
