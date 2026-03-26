@@ -1,0 +1,3 @@
+razao_social,nome_fantasia,cnpj,inscricao_estadual,natureza_juridica,cnae_principal,data_abertura,email,telefone,faturamento_estimado,origem_recursos,is_pep,endereco_rua,endereco_numero,endereco_bairro,endereco_cidade,endereco_estado,endereco_cep,tags,observacoes
+TechSolução Ltda.,TechSol,12.345.678/0001-90,123.456.789.110,Sociedade Limitada,6201-5/00,2015-03-10,contato@techsol.com.br,(11) 3456-7890,1200000.00,Prestação de serviços de TI,false,Av. Paulista,1000,Bela Vista,São Paulo,SP,01310-100,parceiro_tech,
+Global Supplies Corp.,Global Supplies,55.666.777/0001-88,,Sociedade Anônima,4647-8/01,2008-06-15,admin@globalsupplies.com,(11) 3333-4444,8500000.00,Distribuição de materiais,false,Rua Augusta,2000,Consolação,São Paulo,SP,01305-100,,Solicitar certidões

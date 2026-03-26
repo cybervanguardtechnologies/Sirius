@@ -1,0 +1,715 @@
+generator client {
+  provider        = "prisma-client-js"
+  previewFeatures = ["fullTextSearch", "multiSchema"]
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model tenants {
+  id         String   @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  name       String   @db.VarChar(200)
+  slug       String   @unique @db.VarChar(100)
+  is_active  Boolean  @default(true)
+  settings   Json     @default("{}")
+  created_at DateTime @default(now()) @db.Timestamptz()
+  updated_at DateTime @default(now()) @db.Timestamptz()
+
+  users                  users[]
+  persons                persons[]
+  employees              employees[]
+  suppliers              suppliers[]
+  documents              documents[]
+  workflows              workflows[]
+  cases                  cases[]
+  import_batches         import_batches[]
+  data_subject_requests  data_subject_requests[]
+  consent_records        consent_records[]
+  retention_policies     retention_policies[]
+  alerts                 alerts[]
+  tasks                  tasks[]
+  settings_table         settings[]
+  lookup_tables          lookup_tables[]
+  reports                reports[]
+  roles                  roles[]
+  document_types         document_types[]
+}
+
+model users {
+  id               String    @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  tenant_id        String    @db.Uuid
+  name             String    @db.VarChar(200)
+  email            String    @db.VarChar(200)
+  password_hash    String
+  mfa_secret       String?
+  mfa_enabled      Boolean   @default(false)
+  is_active        Boolean   @default(true)
+  force_pwd_change Boolean   @default(false)
+  last_login_at    DateTime? @db.Timestamptz()
+  pwd_changed_at   DateTime? @db.Timestamptz()
+  failed_attempts  Int       @default(0) @db.SmallInt
+  locked_until     DateTime? @db.Timestamptz()
+  created_by       String?   @db.Uuid
+  created_at       DateTime  @default(now()) @db.Timestamptz()
+  updated_at       DateTime  @default(now()) @db.Timestamptz()
+  deleted_at       DateTime? @db.Timestamptz()
+
+  tenant           tenants   @relation(fields: [tenant_id], references: [id])
+  creator          users?    @relation("user_creator", fields: [created_by], references: [id])
+  created_users    users[]   @relation("user_creator")
+  user_roles       user_roles[]
+  refresh_tokens   refresh_tokens[]
+  user_scope_rules user_scope_rules[]
+
+  persons_assigned    persons[] @relation("persons_assigned_to")
+  persons_approved    persons[] @relation("persons_approved_by")
+  persons_created     persons[] @relation("persons_created_by")
+  persons_updated     persons[] @relation("persons_updated_by")
+
+  employees_assigned  employees[] @relation("emp_assigned")
+  employees_approved  employees[] @relation("emp_approved")
+  employees_created   employees[] @relation("emp_created")
+  employees_updated   employees[] @relation("emp_updated")
+  employees_managed   employees[] @relation("emp_manager")
+
+  suppliers_created   suppliers[] @relation("sup_created")
+  suppliers_updated   suppliers[] @relation("sup_updated")
+  suppliers_homolog   suppliers[] @relation("sup_homologated")
+
+  documents_uploaded  documents[]
+  cases_assigned      cases[]     @relation("case_assigned")
+  cases_created       cases[]     @relation("case_created")
+  case_history_actor  case_history[]
+
+  import_batches_by   import_batches[] @relation("import_by")
+  import_rolled_back  import_batches[] @relation("import_rollback")
+
+  dsr_assigned        data_subject_requests[] @relation("dsr_assigned")
+  dsr_resolved        data_subject_requests[] @relation("dsr_resolved")
+
+  consent_recorded    consent_records[]
+  alerts_read         alerts[]
+  tasks_assigned      tasks[]   @relation("task_assigned")
+  tasks_completed     tasks[]   @relation("task_completed")
+  tasks_created       tasks[]   @relation("task_created")
+  settings_updated    settings[]
+  reports_generated   reports[]
+  roles_granted       user_roles[] @relation("granted_by_user")
+
+  @@unique([email, tenant_id], name: "uq_users_email_tenant")
+}
+
+model roles {
+  id          String   @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  tenant_id   String?  @db.Uuid
+  name        String   @db.VarChar(100)
+  description String?
+  is_system   Boolean  @default(false)
+  created_at  DateTime @default(now()) @db.Timestamptz()
+  updated_at  DateTime @default(now()) @db.Timestamptz()
+
+  tenant           tenants?          @relation(fields: [tenant_id], references: [id])
+  role_permissions role_permissions[]
+  user_roles       user_roles[]
+}
+
+model permissions {
+  id          String @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  action      String @db.VarChar(100)
+  resource    String @db.VarChar(100)
+  description String?
+
+  role_permissions role_permissions[]
+
+  @@unique([action, resource], name: "uq_permissions")
+}
+
+model role_permissions {
+  role_id       String @db.Uuid
+  permission_id String @db.Uuid
+
+  role       roles       @relation(fields: [role_id], references: [id], onDelete: Cascade)
+  permission permissions @relation(fields: [permission_id], references: [id], onDelete: Cascade)
+
+  @@id([role_id, permission_id])
+}
+
+model user_roles {
+  user_id    String    @db.Uuid
+  role_id    String    @db.Uuid
+  granted_by String?   @db.Uuid
+  granted_at DateTime  @default(now()) @db.Timestamptz()
+  expires_at DateTime? @db.Timestamptz()
+
+  user    users  @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  role    roles  @relation(fields: [role_id], references: [id], onDelete: Cascade)
+  granter users? @relation("granted_by_user", fields: [granted_by], references: [id])
+
+  @@id([user_id, role_id])
+}
+
+model user_scope_rules {
+  id          String   @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  user_id     String   @db.Uuid
+  scope_type  String   @db.VarChar(50)
+  scope_value String   @db.VarChar(200)
+  created_at  DateTime @default(now()) @db.Timestamptz()
+
+  user users @relation(fields: [user_id], references: [id], onDelete: Cascade)
+}
+
+model refresh_tokens {
+  id         String    @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  user_id    String    @db.Uuid
+  token_hash String    @unique
+  ip_address String?   @db.Inet
+  user_agent String?
+  expires_at DateTime  @db.Timestamptz()
+  revoked_at DateTime? @db.Timestamptz()
+  created_at DateTime  @default(now()) @db.Timestamptz()
+
+  user users @relation(fields: [user_id], references: [id], onDelete: Cascade)
+}
+
+model addresses {
+  id         String   @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  street     String   @db.VarChar(300)
+  number     String?  @db.VarChar(20)
+  complement String?  @db.VarChar(100)
+  district   String?  @db.VarChar(100)
+  city       String   @db.VarChar(100)
+  state      String   @db.Char(2)
+  zip_code   String   @db.VarChar(10)
+  country    String   @default("BR") @db.Char(2)
+  latitude   Decimal? @db.Decimal(10, 8)
+  longitude  Decimal? @db.Decimal(11, 8)
+  created_at DateTime @default(now()) @db.Timestamptz()
+  updated_at DateTime @default(now()) @db.Timestamptz()
+
+  persons_pf  persons_pf[]
+  persons_pj  persons_pj[]
+  employees   employees[]
+  suppliers   suppliers[]
+}
+
+model persons {
+  id             String    @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  tenant_id      String    @db.Uuid
+  type           String    @db.VarChar(2)
+  module         String    @default("KYC") @db.VarChar(3)
+  status         String    @default("RASCUNHO") @db.VarChar(30)
+  risk_level     String    @default("BAIXO") @db.VarChar(10)
+  risk_score     Int?      @db.SmallInt
+  score_method   String?   @db.VarChar(15)
+  score_reason   String?
+  version        Int       @default(1)
+  assigned_to    String?   @db.Uuid
+  approved_by    String?   @db.Uuid
+  approved_at    DateTime? @db.Timestamptz()
+  last_review_at DateTime? @db.Timestamptz()
+  next_review_at DateTime? @db.Timestamptz()
+  notes          String?
+  tags           String[]
+  search_text    String?
+  created_by     String    @db.Uuid
+  updated_by     String?   @db.Uuid
+  created_at     DateTime  @default(now()) @db.Timestamptz()
+  updated_at     DateTime  @default(now()) @db.Timestamptz()
+  deleted_at     DateTime? @db.Timestamptz()
+
+  tenant     tenants @relation(fields: [tenant_id], references: [id])
+  assignee   users?  @relation("persons_assigned_to", fields: [assigned_to], references: [id])
+  approver   users?  @relation("persons_approved_by", fields: [approved_by], references: [id])
+  creator    users   @relation("persons_created_by", fields: [created_by], references: [id])
+  updater    users?  @relation("persons_updated_by", fields: [updated_by], references: [id])
+
+  persons_pf persons_pf?
+  persons_pj persons_pj?
+  employees  employees[]
+  suppliers  suppliers[]
+}
+
+model persons_pf {
+  person_id       String   @id @db.Uuid
+  nome_completo   String   @db.VarChar(200)
+  cpf             String   @db.VarChar(14)
+  rg              String?  @db.VarChar(30)
+  rg_expedidor    String?  @db.VarChar(20)
+  data_nascimento DateTime @db.Date
+  nacionalidade   String   @default("Brasileira") @db.VarChar(60)
+  email           String?  @db.VarChar(200)
+  telefone        String?  @db.VarChar(20)
+  profissao       String?  @db.VarChar(100)
+  renda_estimada  Decimal? @db.Decimal(15, 2)
+  origem_recursos String?
+  is_pep          Boolean  @default(false)
+  pep_descricao   String?
+  restricted_lists Json    @default("[]")
+  address_id      String?  @db.Uuid
+
+  person  persons    @relation(fields: [person_id], references: [id], onDelete: Cascade)
+  address addresses? @relation(fields: [address_id], references: [id])
+}
+
+model persons_pj {
+  person_id           String   @id @db.Uuid
+  razao_social        String   @db.VarChar(300)
+  nome_fantasia       String?  @db.VarChar(200)
+  cnpj                String   @db.VarChar(18)
+  inscricao_estadual  String?  @db.VarChar(30)
+  inscricao_municipal String?  @db.VarChar(30)
+  natureza_juridica   String?  @db.VarChar(100)
+  cnae_principal      String?  @db.VarChar(10)
+  cnaes_secundarios   String[]
+  data_abertura       DateTime? @db.Date
+  email               String?   @db.VarChar(200)
+  telefone            String?   @db.VarChar(20)
+  faturamento_estimado Decimal? @db.Decimal(15, 2)
+  origem_recursos     String?
+  representantes      Json     @default("[]")
+  address_id          String?  @db.Uuid
+
+  person  persons    @relation(fields: [person_id], references: [id], onDelete: Cascade)
+  address addresses? @relation(fields: [address_id], references: [id])
+}
+
+model beneficial_owners {
+  id            String   @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  entity_id     String   @db.Uuid
+  entity_type   String   @db.VarChar(20)
+  nome          String   @db.VarChar(200)
+  cpf           String?  @db.VarChar(14)
+  cnpj          String?  @db.VarChar(18)
+  participacao  Decimal? @db.Decimal(5, 2)
+  role          String?  @db.VarChar(100)
+  is_pep        Boolean  @default(false)
+  pep_descricao String?
+  is_beneficial Boolean  @default(false)
+  created_at    DateTime @default(now()) @db.Timestamptz()
+  updated_at    DateTime @default(now()) @db.Timestamptz()
+}
+
+model employees {
+  id                   String    @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  tenant_id            String    @db.Uuid
+  person_id            String?   @db.Uuid
+  nome                 String    @db.VarChar(200)
+  cpf                  String    @db.VarChar(14)
+  registration_id      String    @db.VarChar(50)
+  position             String    @db.VarChar(100)
+  department           String?   @db.VarChar(100)
+  manager_id           String?   @db.Uuid
+  hire_date            DateTime  @db.Date
+  employment_type      String    @db.VarChar(15)
+  email                String?   @db.VarChar(200)
+  phone                String?   @db.VarChar(20)
+  address_id           String?   @db.Uuid
+  conflict_of_interest Boolean   @default(false)
+  coi_description      String?
+  is_pep               Boolean   @default(false)
+  pep_descricao        String?
+  background_check     Json      @default("{}")
+  trainings            Json      @default("[]")
+  policy_acceptance    Json      @default("[]")
+  status               String    @default("RASCUNHO") @db.VarChar(30)
+  risk_level           String    @default("BAIXO") @db.VarChar(10)
+  risk_score           Int?      @db.SmallInt
+  version              Int       @default(1)
+  notes                String?
+  tags                 String[]
+  search_text          String?
+  assigned_to          String?   @db.Uuid
+  approved_by          String?   @db.Uuid
+  approved_at          DateTime? @db.Timestamptz()
+  last_review_at       DateTime? @db.Timestamptz()
+  next_review_at       DateTime? @db.Timestamptz()
+  termination_date     DateTime? @db.Date
+  created_by           String    @db.Uuid
+  updated_by           String?   @db.Uuid
+  created_at           DateTime  @default(now()) @db.Timestamptz()
+  updated_at           DateTime  @default(now()) @db.Timestamptz()
+  deleted_at           DateTime? @db.Timestamptz()
+
+  tenant   tenants    @relation(fields: [tenant_id], references: [id])
+  person   persons?   @relation(fields: [person_id], references: [id])
+  manager  users?     @relation("emp_manager", fields: [manager_id], references: [id])
+  address  addresses? @relation(fields: [address_id], references: [id])
+  assignee users?     @relation("emp_assigned", fields: [assigned_to], references: [id])
+  approver users?     @relation("emp_approved", fields: [approved_by], references: [id])
+  creator  users      @relation("emp_created", fields: [created_by], references: [id])
+  updater  users?     @relation("emp_updated", fields: [updated_by], references: [id])
+}
+
+model suppliers {
+  id               String    @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  tenant_id        String    @db.Uuid
+  person_id        String?   @db.Uuid
+  razao_social     String    @db.VarChar(300)
+  cnpj             String    @db.VarChar(18)
+  supplier_type    String?   @db.VarChar(100)
+  category         String?   @db.VarChar(100)
+  criticality      String    @default("BAIXO") @db.VarChar(10)
+  main_contact     String?   @db.VarChar(200)
+  email            String?   @db.VarChar(200)
+  phone            String?   @db.VarChar(20)
+  address_id       String?   @db.Uuid
+  bank_data_enc    Bytes?
+  is_pep           Boolean   @default(false)
+  restricted_lists Json      @default("[]")
+  sanctions        Json      @default("[]")
+  risk_score       Int?      @db.SmallInt
+  score_method     String?   @db.VarChar(15)
+  score_reason     String?
+  status           String    @default("RASCUNHO") @db.VarChar(30)
+  version          Int       @default(1)
+  notes            String?
+  tags             String[]
+  search_text      String?
+  doc_expiry_at    DateTime? @db.Date
+  homologated_by   String?   @db.Uuid
+  homologated_at   DateTime? @db.Timestamptz()
+  last_review_at   DateTime? @db.Timestamptz()
+  next_review_at   DateTime? @db.Timestamptz()
+  created_by       String    @db.Uuid
+  updated_by       String?   @db.Uuid
+  created_at       DateTime  @default(now()) @db.Timestamptz()
+  updated_at       DateTime  @default(now()) @db.Timestamptz()
+  deleted_at       DateTime? @db.Timestamptz()
+
+  tenant      tenants    @relation(fields: [tenant_id], references: [id])
+  person      persons?   @relation(fields: [person_id], references: [id])
+  address     addresses? @relation(fields: [address_id], references: [id])
+  homologator users?     @relation("sup_homologated", fields: [homologated_by], references: [id])
+  creator     users      @relation("sup_created", fields: [created_by], references: [id])
+  updater     users?     @relation("sup_updated", fields: [updated_by], references: [id])
+}
+
+model document_types {
+  id                 String   @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  tenant_id          String?  @db.Uuid
+  name               String   @db.VarChar(100)
+  description        String?
+  required_for       String[]
+  allowed_extensions String[] @default(["pdf", "jpg", "png"])
+  max_size_mb        Int      @default(10) @db.SmallInt
+  has_expiry         Boolean  @default(false)
+  is_mandatory       Boolean  @default(false)
+  is_active          Boolean  @default(true)
+  created_at         DateTime @default(now()) @db.Timestamptz()
+
+  tenant    tenants?    @relation(fields: [tenant_id], references: [id])
+  documents documents[]
+}
+
+model documents {
+  id           String    @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  tenant_id    String    @db.Uuid
+  entity_id    String    @db.Uuid
+  entity_type  String    @db.VarChar(20)
+  doc_type_id  String    @db.Uuid
+  filename     String    @db.VarChar(300)
+  storage_key  String
+  mime_type    String    @db.VarChar(100)
+  size_bytes   BigInt
+  checksum_sha String
+  issued_at    DateTime? @db.Date
+  expires_at   DateTime? @db.Date
+  version      Int       @default(1)
+  status       String    @default("ATIVO") @db.VarChar(15)
+  uploaded_by  String    @db.Uuid
+  notes        String?
+  created_at   DateTime  @default(now()) @db.Timestamptz()
+  deleted_at   DateTime? @db.Timestamptz()
+
+  tenant   tenants        @relation(fields: [tenant_id], references: [id])
+  doc_type document_types @relation(fields: [doc_type_id], references: [id])
+  uploader users          @relation(fields: [uploaded_by], references: [id])
+}
+
+model workflows {
+  id          String   @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  tenant_id   String   @db.Uuid
+  entity_type String   @db.VarChar(20)
+  name        String   @db.VarChar(100)
+  is_active   Boolean  @default(true)
+  created_at  DateTime @default(now()) @db.Timestamptz()
+  updated_at  DateTime @default(now()) @db.Timestamptz()
+
+  tenant      tenants              @relation(fields: [tenant_id], references: [id])
+  steps       workflow_steps[]
+  transitions workflow_transitions[]
+  cases       cases[]
+}
+
+model workflow_steps {
+  id                    String   @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  workflow_id           String   @db.Uuid
+  name                  String   @db.VarChar(100)
+  status_code           String   @db.VarChar(30)
+  description           String?
+  is_initial            Boolean  @default(false)
+  is_final              Boolean  @default(false)
+  sla_hours             Int?
+  requires_dual_approval Boolean @default(false)
+  allowed_roles         String[]
+  sort_order            Int      @default(0) @db.SmallInt
+
+  workflow          workflows              @relation(fields: [workflow_id], references: [id], onDelete: Cascade)
+  from_transitions  workflow_transitions[] @relation("from_step")
+  to_transitions    workflow_transitions[] @relation("to_step")
+  current_cases     cases[]               @relation("current_step")
+  history_from      case_history[]        @relation("history_from")
+  history_to        case_history[]        @relation("history_to")
+}
+
+model workflow_transitions {
+  id                     String   @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  workflow_id            String   @db.Uuid
+  from_step_id           String   @db.Uuid
+  to_step_id             String   @db.Uuid
+  allowed_roles          String[] @default([])
+  requires_justification Boolean  @default(false)
+  condition_expression   String?
+  created_at             DateTime @default(now()) @db.Timestamptz()
+
+  workflow  workflows      @relation(fields: [workflow_id], references: [id], onDelete: Cascade)
+  from_step workflow_steps @relation("from_step", fields: [from_step_id], references: [id])
+  to_step   workflow_steps @relation("to_step", fields: [to_step_id], references: [id])
+}
+
+model cases {
+  id              String   @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  tenant_id       String   @db.Uuid
+  entity_id       String   @db.Uuid
+  entity_type     String   @db.VarChar(20)
+  workflow_id     String   @db.Uuid
+  current_step_id String   @db.Uuid
+  assigned_to     String?  @db.Uuid
+  sla_due_at      DateTime? @db.Timestamptz()
+  priority        Int      @default(3) @db.SmallInt
+  created_by      String   @db.Uuid
+  created_at      DateTime @default(now()) @db.Timestamptz()
+  updated_at      DateTime @default(now()) @db.Timestamptz()
+
+  tenant       tenants        @relation(fields: [tenant_id], references: [id])
+  workflow     workflows      @relation(fields: [workflow_id], references: [id])
+  current_step workflow_steps @relation("current_step", fields: [current_step_id], references: [id])
+  assignee     users?         @relation("case_assigned", fields: [assigned_to], references: [id])
+  creator      users          @relation("case_created", fields: [created_by], references: [id])
+  history      case_history[]
+}
+
+model case_history {
+  id            String   @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  case_id       String   @db.Uuid
+  from_step_id  String?  @db.Uuid
+  to_step_id    String   @db.Uuid
+  actor_id      String   @db.Uuid
+  action        String   @db.VarChar(50)
+  comment       String?
+  justification String?
+  metadata      Json     @default("{}")
+  created_at    DateTime @default(now()) @db.Timestamptz()
+
+  case_record cases          @relation(fields: [case_id], references: [id], onDelete: Cascade)
+  from_step   workflow_steps? @relation("history_from", fields: [from_step_id], references: [id])
+  to_step     workflow_steps  @relation("history_to", fields: [to_step_id], references: [id])
+  actor       users           @relation(fields: [actor_id], references: [id])
+}
+
+model import_batches {
+  id              String    @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  tenant_id       String    @db.Uuid
+  name            String    @db.VarChar(200)
+  entity_type     String    @db.VarChar(20)
+  format          String    @db.VarChar(10)
+  source_filename String?   @db.VarChar(300)
+  storage_key     String?
+  status          String    @default("AGUARDANDO") @db.VarChar(20)
+  total_rows      Int       @default(0)
+  success_rows    Int       @default(0)
+  error_rows      Int       @default(0)
+  skipped_rows    Int       @default(0)
+  column_mapping  Json      @default("{}")
+  options         Json      @default("{}")
+  imported_by     String    @db.Uuid
+  started_at      DateTime? @db.Timestamptz()
+  finished_at     DateTime? @db.Timestamptz()
+  rolled_back_at  DateTime? @db.Timestamptz()
+  rolled_back_by  String?   @db.Uuid
+  error_summary   String?
+  created_at      DateTime  @default(now()) @db.Timestamptz()
+
+  tenant        tenants         @relation(fields: [tenant_id], references: [id])
+  importer      users           @relation("import_by", fields: [imported_by], references: [id])
+  rollback_user users?          @relation("import_rollback", fields: [rolled_back_by], references: [id])
+  errors        import_errors[]
+}
+
+model import_errors {
+  id            String   @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  batch_id      String   @db.Uuid
+  row_number    Int
+  field         String?  @db.VarChar(100)
+  error_code    String   @db.VarChar(50)
+  error_message String
+  raw_data      Json?
+  created_at    DateTime @default(now()) @db.Timestamptz()
+
+  batch import_batches @relation(fields: [batch_id], references: [id], onDelete: Cascade)
+}
+
+model data_subject_requests {
+  id                     String    @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  tenant_id              String    @db.Uuid
+  subject_name           String    @db.VarChar(200)
+  subject_doc            String    @db.VarChar(20)
+  subject_email          String?   @db.VarChar(200)
+  subject_phone          String?   @db.VarChar(20)
+  request_type           String    @db.VarChar(30)
+  channel                String    @db.VarChar(50)
+  description            String?
+  status                 String    @default("ABERTA") @db.VarChar(20)
+  received_at            DateTime  @default(now()) @db.Timestamptz()
+  deadline_at            DateTime? @db.Timestamptz()
+  assigned_to            String?   @db.Uuid
+  resolved_at            DateTime? @db.Timestamptz()
+  resolved_by            String?   @db.Uuid
+  resolution             String?
+  legal_basis_for_refusal String?
+  evidence_path          String?
+  metadata               Json      @default("{}")
+  created_at             DateTime  @default(now()) @db.Timestamptz()
+  updated_at             DateTime  @default(now()) @db.Timestamptz()
+
+  tenant   tenants @relation(fields: [tenant_id], references: [id])
+  assignee users?  @relation("dsr_assigned", fields: [assigned_to], references: [id])
+  resolver users?  @relation("dsr_resolved", fields: [resolved_by], references: [id])
+}
+
+model consent_records {
+  id          String    @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  tenant_id   String    @db.Uuid
+  entity_id   String    @db.Uuid
+  entity_type String    @db.VarChar(20)
+  purpose     String
+  legal_basis String    @db.VarChar(30)
+  given_at    DateTime? @db.Timestamptz()
+  revoked_at  DateTime? @db.Timestamptz()
+  evidence    String?
+  recorded_by String    @db.Uuid
+  metadata    Json      @default("{}")
+  created_at  DateTime  @default(now()) @db.Timestamptz()
+
+  tenant   tenants @relation(fields: [tenant_id], references: [id])
+  recorder users   @relation(fields: [recorded_by], references: [id])
+}
+
+model retention_policies {
+  id              String   @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  tenant_id       String?  @db.Uuid
+  entity_type     String   @db.VarChar(50)
+  data_category   String   @db.VarChar(100)
+  retention_days  Int
+  legal_basis     String
+  legal_reference String?  @db.VarChar(200)
+  disposal_method String   @db.VarChar(100)
+  is_active       Boolean  @default(true)
+  created_at      DateTime @default(now()) @db.Timestamptz()
+  updated_at      DateTime @default(now()) @db.Timestamptz()
+
+  tenant tenants? @relation(fields: [tenant_id], references: [id])
+}
+
+model alerts {
+  id          String    @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  tenant_id   String    @db.Uuid
+  entity_id   String?   @db.Uuid
+  entity_type String?   @db.VarChar(50)
+  alert_type  String    @db.VarChar(100)
+  severity    String    @default("MEDIO") @db.VarChar(20)
+  title       String    @db.VarChar(200)
+  description String?
+  is_read     Boolean   @default(false)
+  read_by     String?   @db.Uuid
+  read_at     DateTime? @db.Timestamptz()
+  expires_at  DateTime? @db.Timestamptz()
+  metadata    Json      @default("{}")
+  created_at  DateTime  @default(now()) @db.Timestamptz()
+
+  tenant tenants @relation(fields: [tenant_id], references: [id])
+  reader users?  @relation(fields: [read_by], references: [id])
+}
+
+model tasks {
+  id           String    @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  tenant_id    String    @db.Uuid
+  entity_id    String?   @db.Uuid
+  entity_type  String?   @db.VarChar(50)
+  assigned_to  String    @db.Uuid
+  title        String    @db.VarChar(200)
+  description  String?
+  due_at       DateTime? @db.Timestamptz()
+  completed_at DateTime? @db.Timestamptz()
+  completed_by String?   @db.Uuid
+  priority     Int       @default(3) @db.SmallInt
+  created_by   String    @db.Uuid
+  created_at   DateTime  @default(now()) @db.Timestamptz()
+  updated_at   DateTime  @default(now()) @db.Timestamptz()
+
+  tenant    tenants @relation(fields: [tenant_id], references: [id])
+  assignee  users   @relation("task_assigned", fields: [assigned_to], references: [id])
+  completer users?  @relation("task_completed", fields: [completed_by], references: [id])
+  creator   users   @relation("task_created", fields: [created_by], references: [id])
+}
+
+model settings {
+  id          String   @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  tenant_id   String   @db.Uuid
+  key         String   @db.VarChar(200)
+  value       Json
+  description String?
+  updated_by  String?  @db.Uuid
+  updated_at  DateTime @default(now()) @db.Timestamptz()
+
+  tenant  tenants @relation(fields: [tenant_id], references: [id])
+  updater users?  @relation(fields: [updated_by], references: [id])
+
+  @@unique([tenant_id, key], name: "uq_settings_tenant_key")
+}
+
+model lookup_tables {
+  id         String   @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  tenant_id  String?  @db.Uuid
+  table_name String   @db.VarChar(100)
+  code       String   @db.VarChar(50)
+  label      String   @db.VarChar(200)
+  is_active  Boolean  @default(true)
+  sort_order Int      @default(0) @db.SmallInt
+  metadata   Json     @default("{}")
+  created_at DateTime @default(now()) @db.Timestamptz()
+
+  tenant tenants? @relation(fields: [tenant_id], references: [id])
+
+  @@unique([tenant_id, table_name, code], name: "uq_lookup_tenant_table_code")
+}
+
+model reports {
+  id           String    @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  tenant_id    String    @db.Uuid
+  name         String    @db.VarChar(200)
+  report_type  String    @db.VarChar(100)
+  parameters   Json      @default("{}")
+  status       String    @default("AGUARDANDO") @db.VarChar(20)
+  storage_key  String?
+  generated_by String    @db.Uuid
+  generated_at DateTime? @db.Timestamptz()
+  expires_at   DateTime? @db.Timestamptz()
+  error_msg    String?
+  created_at   DateTime  @default(now()) @db.Timestamptz()
+
+  tenant    tenants @relation(fields: [tenant_id], references: [id])
+  generator users   @relation(fields: [generated_by], references: [id])
+}

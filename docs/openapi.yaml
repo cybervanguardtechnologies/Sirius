@@ -1,0 +1,283 @@
+openapi: 3.1.0
+info:
+  title: Sirius — KYC · KYE · KYS Platform API
+  description: |
+    API REST da Plataforma Corporativa de Verificação e Compliance.
+    Autenticação: Bearer JWT (access token). Usar `/v1/auth/login` para obter tokens.
+    Paginação padrão: `?page=1&limit=25&sort_by=created_at&sort_order=desc`
+  version: 1.0.0
+  contact:
+    name: Engineering Team
+    email: dev@sirius-platform.com
+servers:
+  - url: http://localhost:3001
+    description: Development
+security:
+  - BearerAuth: []
+tags:
+  - name: Auth
+  - name: KYC
+  - name: KYE
+  - name: KYS
+  - name: Documents
+  - name: Imports
+  - name: Audit
+  - name: Privacy
+  - name: Dashboard
+  - name: Users
+  - name: Settings
+  - name: Reports
+  - name: Alerts
+  - name: Health
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  schemas:
+    RiskLevel:
+      type: string
+      enum: [BAIXO, MEDIO, ALTO, CRITICO]
+    RecordStatus:
+      type: string
+      enum: [RASCUNHO, EM_ANALISE, PENDENTE_DOCS, PENDENTE_COMPLEMENTACAO, PENDENTE_APROVACAO, APROVADO, APROVADO_RESSALVAS, REPROVADO, BLOQUEADO, ARQUIVADO, INATIVO]
+    EntityType:
+      type: string
+      enum: [PF, PJ]
+    ErrorResponse:
+      type: object
+      properties:
+        statusCode: { type: integer }
+        message: { type: string }
+        error: { type: string }
+        timestamp: { type: string, format: date-time }
+paths:
+  /v1/auth/login:
+    post:
+      tags: [Auth]
+      summary: Login
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                email: { type: string, format: email }
+                password: { type: string }
+      responses:
+        '200': { description: Success }
+        '401': { description: Invalid credentials }
+  /v1/auth/logout:
+    post:
+      tags: [Auth]
+      summary: Logout
+      responses:
+        '204': { description: Session ended }
+  /v1/kyc/customers:
+    get:
+      tags: [KYC]
+      summary: List customers
+      parameters:
+        - { in: query, name: q, schema: { type: string } }
+        - { in: query, name: type, schema: { $ref: '#/components/schemas/EntityType' } }
+        - { in: query, name: status, schema: { type: array, items: { type: string } } }
+        - { in: query, name: risk_level, schema: { type: array, items: { type: string } } }
+        - { in: query, name: page, schema: { type: integer, default: 1 } }
+        - { in: query, name: limit, schema: { type: integer, default: 25 } }
+        - { in: query, name: sort_by, schema: { type: string, default: created_at } }
+        - { in: query, name: sort_order, schema: { type: string, default: desc } }
+      responses:
+        '200': { description: Paginated customer list }
+    post:
+      tags: [KYC]
+      summary: Create customer
+      responses:
+        '201': { description: Created }
+        '409': { description: Duplicate CPF/CNPJ }
+  /v1/kyc/customers/{id}:
+    get:
+      tags: [KYC]
+      summary: Customer detail
+      parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        '200': { description: Customer detail }
+        '404': { description: Not found }
+    patch:
+      tags: [KYC]
+      summary: Update customer
+      parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        '200': { description: Updated }
+    delete:
+      tags: [KYC]
+      summary: Soft delete
+      parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        '204': { description: Deleted }
+  /v1/kyc/customers/{id}/approve:
+    post:
+      tags: [KYC]
+      summary: Approve customer
+      parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        '200': { description: Approved }
+  /v1/kyc/customers/{id}/reject:
+    post:
+      tags: [KYC]
+      summary: Reject customer
+      parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        '200': { description: Rejected }
+  /v1/kyc/customers/{id}/risk:
+    put:
+      tags: [KYC]
+      summary: Update risk score
+      parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        '200': { description: Risk updated }
+  /v1/kye/employees:
+    get:
+      tags: [KYE]
+      summary: List employees
+      responses:
+        '200': { description: Paginated list }
+    post:
+      tags: [KYE]
+      summary: Create employee
+      responses:
+        '201': { description: Created }
+  /v1/kye/employees/{id}/approve:
+    post:
+      tags: [KYE]
+      summary: Approve employee
+      parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        '200': { description: Approved }
+  /v1/kys/suppliers:
+    get:
+      tags: [KYS]
+      summary: List suppliers
+      responses:
+        '200': { description: Paginated list }
+    post:
+      tags: [KYS]
+      summary: Create supplier
+      responses:
+        '201': { description: Created }
+  /v1/kys/suppliers/{id}/homologate:
+    post:
+      tags: [KYS]
+      summary: Homologate supplier
+      parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        '200': { description: Homologated }
+  /v1/kys/suppliers/expiring-docs:
+    get:
+      tags: [KYS]
+      summary: Suppliers with expiring docs
+      parameters: [{ in: query, name: days, schema: { type: integer, default: 30 } }]
+      responses:
+        '200': { description: List }
+  /v1/documents/upload:
+    post:
+      tags: [Documents]
+      summary: Upload document
+      requestBody:
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                file: { type: string, format: binary }
+                entity_id: { type: string }
+                entity_type: { type: string }
+                doc_type_id: { type: string }
+      responses:
+        '201': { description: Uploaded }
+  /v1/imports:
+    get:
+      tags: [Imports]
+      summary: List import batches
+      responses:
+        '200': { description: List }
+    post:
+      tags: [Imports]
+      summary: Start import
+      responses:
+        '202': { description: Import started }
+  /v1/audit/logs:
+    get:
+      tags: [Audit]
+      summary: Query audit trail
+      parameters:
+        - { in: query, name: actor_id, schema: { type: string } }
+        - { in: query, name: action, schema: { type: string } }
+        - { in: query, name: module, schema: { type: string } }
+        - { in: query, name: date_from, schema: { type: string, format: date } }
+        - { in: query, name: date_to, schema: { type: string, format: date } }
+      responses:
+        '200': { description: Audit logs }
+  /v1/privacy/requests:
+    get:
+      tags: [Privacy]
+      summary: List LGPD requests
+      responses:
+        '200': { description: List }
+    post:
+      tags: [Privacy]
+      summary: Create LGPD request
+      responses:
+        '201': { description: Created }
+  /v1/privacy/locate/{document}:
+    get:
+      tags: [Privacy]
+      summary: Locate data subject
+      parameters: [{ in: path, name: document, required: true, schema: { type: string } }]
+      responses:
+        '200': { description: Data locations }
+  /v1/dashboard:
+    get:
+      tags: [Dashboard]
+      summary: Dashboard KPIs
+      responses:
+        '200': { description: Stats }
+  /v1/users:
+    get:
+      tags: [Users]
+      summary: List users
+      responses:
+        '200': { description: List }
+    post:
+      tags: [Users]
+      summary: Create user
+      responses:
+        '201': { description: Created }
+  /v1/settings:
+    get:
+      tags: [Settings]
+      summary: List settings
+      responses:
+        '200': { description: Settings }
+  /v1/reports:
+    get:
+      tags: [Reports]
+      summary: List reports
+      responses:
+        '200': { description: List }
+  /v1/alerts:
+    get:
+      tags: [Alerts]
+      summary: List alerts
+      responses:
+        '200': { description: List }
+  /health:
+    get:
+      tags: [Health]
+      summary: Health check
+      security: []
+      responses:
+        '200': { description: OK }
